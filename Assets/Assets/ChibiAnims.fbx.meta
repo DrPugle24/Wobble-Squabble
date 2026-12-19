@@ -1,5 +1,5 @@
 fileFormatVersion: 2
-guid: 2f28ee1044962c448b2b8c5c143a226f
+guid: bf9a471e6de65484b9f93b6594e10291
 ModelImporter:
   serializedVersion: 24300
   internalIDToNameTable: []
@@ -32,11 +32,11 @@ ModelImporter:
     extraUserProperties: []
     clipAnimations:
     - serializedVersion: 16
-      name: Walk
+      name: Static
       takeName: metarig|metarigAction
       internalID: -887982601649841707
-      firstFrame: 51
-      lastFrame: 87
+      firstFrame: 0
+      lastFrame: 1
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -44,7 +44,7 @@ ModelImporter:
       loop: 0
       hasAdditiveReferencePose: 0
       loopTime: 1
-      loopBlend: 1
+      loopBlend: 0
       loopBlendOrientation: 0
       loopBlendPositionY: 0
       loopBlendPositionXZ: 0
@@ -64,8 +64,37 @@ ModelImporter:
       name: Idle
       takeName: metarig|metarigAction
       internalID: 3536513432961602234
-      firstFrame: 0
-      lastFrame: 47
+      firstFrame: 2
+      lastFrame: 52
+      wrapMode: 0
+      orientationOffsetY: 0
+      level: 0
+      cycleOffset: 0
+      loop: 0
+      hasAdditiveReferencePose: 0
+      loopTime: 1
+      loopBlend: 0
+      loopBlendOrientation: 0
+      loopBlendPositionY: 0
+      loopBlendPositionXZ: 0
+      keepOriginalOrientation: 0
+      keepOriginalPositionY: 1
+      keepOriginalPositionXZ: 0
+      heightFromFeet: 0
+      mirror: 0
+      bodyMask: 01000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000
+      curves: []
+      events: []
+      transformMask: []
+      maskType: 3
+      maskSource: {instanceID: 0}
+      additiveReferencePoseFrame: 0
+    - serializedVersion: 16
+      name: Running
+      takeName: metarig|metarigAction
+      internalID: -8467477205274376854
+      firstFrame: 53
+      lastFrame: 89
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -92,9 +121,9 @@ ModelImporter:
     - serializedVersion: 16
       name: Jump
       takeName: metarig|metarigAction
-      internalID: -8467477205274376854
-      firstFrame: 88
-      lastFrame: 149
+      internalID: -8514521339571864881
+      firstFrame: 90
+      lastFrame: 151
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
