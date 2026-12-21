@@ -1,217 +1,291 @@
 using UnityEngine;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine.SceneManagement;
 
 public class PlayerController : MonoBehaviour
 {
+    public enum PlayerNum
+    {
+        Player1,
+        Player2,
+    }
+
+    [Header("Player")]
+    public PlayerNum playerNumber;
 
     [Header("References")]
     public Rigidbody rb;
     public Transform movementDirection;
+    public Animator animator;
+
+    [Header("Movement Keys")]
+    public KeyCode up = KeyCode.UpArrow;
+    public KeyCode down = KeyCode.DownArrow;
+    public KeyCode left = KeyCode.LeftArrow;
+    public KeyCode right = KeyCode.RightArrow;
+    public KeyCode jump = KeyCode.Space;
+    public KeyCode push = KeyCode.Return;
+    public KeyCode exit = KeyCode.Escape;
 
     [Header("Movement")]
     public float moveForce = 30f;
     public float maxSpeed = 5f;
-
-    [Header("Rotation")]
-    public float rotationSpeed = 10f;
-
-    [Header("Jump")]
-    public float jumpForce = 10f;
-    public float jumpDelay = 0.1f;
-
-    [Header("Air Movement")]
     public float airMoveForce = 8f;
     public float maxAirSpeed = 3f;
+
+    public float turnStrength = 0.7f;
+    public float turnDamping = 12f;
+
+    public float jumpForce = 10f;
 
     [Header("Ground Check")]
     public Transform groundCheck;
     public float groundCheckRadius = 0.2f;
     public LayerMask groundLayer;
 
-    private float horizontalInput;
-    private float verticalInput;
-    private bool isGrounded;
+    [Header("Sound Effects")]
+    public AudioClip JumpFX;
+    public AudioClip PushFX;
+    public AudioClip PopFX;
+    public AudioClip WalkFX;
 
-    [Header("Animation")]
-    public Animator animator;
+    [Header("Push")]
+    [Header("Push Objects")]
+    public LayerMask pushableLayers;   // Players plus anything else you want to push
+    public float objectPushForce = 10f;
+    public float objectPushUp = 1f;     
+    public float pushRange = 1.5f;    // How close the other player must be
+    public float pushForce = 15f;     // Sideways strength
+    public float pushUpForce = 3f;    // Small upward kick so they slide less
+    public float pushCooldown = 0.5f;
 
+    float horizontalInput;
+    float verticalInput;
+    bool isGrounded;
+    bool wantsToJump;
+    bool wantsToPush;
+    float nextPushTime;
 
-    // Update is called once per frame
-    private void Update()
+    void Awake()
     {
-        horizontalInput = Input.GetAxisRaw("Horizontal");
-        verticalInput = Input.GetAxisRaw("Vertical");
+        // Stops fast moving bodies from passing through walls
+        SetupBody(rb);
 
-        // Check whether the player is grounded
+        Rigidbody[] allBodies = GetComponentsInChildren<Rigidbody>();
+        foreach (Rigidbody body in allBodies)
+        {
+            SetupBody(body);
+        }
+    }
+    
+    void SetupBody(Rigidbody body)
+    {
+        body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+        body.interpolation = RigidbodyInterpolation.Interpolate;
+
+        // Limits how hard the physics pushes us out of things we overlap
+        body.maxDepenetrationVelocity = 3f;
+    }
+
+    // Update is for reading input
+    void Update()
+    {
+        
+        horizontalInput = GetKeyAxis(right, left);
+        verticalInput = GetKeyAxis(up, down);
+
         isGrounded = Physics.CheckSphere(
             groundCheck.position,
             groundCheckRadius,
             groundLayer,
             QueryTriggerInteraction.Ignore
         );
+        if (Input.GetKeyDown(exit))
+        {
+            SceneManager.LoadScene("Menu");
+        }
 
-        // Update animations
+        if (Input.GetKeyDown(jump) && isGrounded)
+        {
+            wantsToJump = true;
+        }
+
+        if (Input.GetKeyDown(push) && Time.time >= nextPushTime)
+        {
+            wantsToPush = true;
+        }
+
         if (animator != null)
         {
             animator.SetBool("isGrounded", isGrounded);
+            animator.SetBool("isRunning", horizontalInput != 0 || verticalInput != 0);
+        }
+    }
+    float GetKeyAxis(KeyCode positive, KeyCode negative)
+    {
+        float value = 0f;
+        if (Input.GetKey(positive)) value += 1f;
+        if (Input.GetKey(negative)) value -= 1f;
+        return value;
+    }
 
-            bool isRunning =
-                Mathf.Abs(horizontalInput) > 0.1f ||
-                Mathf.Abs(verticalInput) > 0.1f;
+    // FixedUpdate is for physics
+    void FixedUpdate()
+    {
+        Vector3 moveDirection = GetMoveDirection();
 
-            animator.SetBool("isRunning", isRunning);
+        Move(moveDirection);
+        Turn(moveDirection);
+
+        if (wantsToJump)
+        {
+            rb.AddForce(Vector3.up * jumpForce, ForceMode.Impulse);
+
+
+            if (animator != null)
+            {
+                animator.SetTrigger("Jump");
+            }
+
+            SoundEffectManager.Instance.PlayFXClip(JumpFX, transform, 1f);
+
+            wantsToJump = false;
         }
 
-        // Jump input
-        if (Input.GetButtonDown("Jump"))
+        if (wantsToPush)
         {
-            Debug.Log("SPACE PRESSED! Grounded: " + isGrounded);
+            Push();
+            wantsToPush = false;
+        }
+    }
 
-            if (isGrounded)
+    Vector3 GetMoveDirection()
+    {
+        Vector3 forward = movementDirection.forward;
+        Vector3 right = movementDirection.right;
+
+        forward.y = 0;
+        right.y = 0;
+
+        Vector3 direction = forward.normalized * verticalInput + right.normalized * horizontalInput;
+
+        if (direction.magnitude > 1f)
+        {
+            direction = direction.normalized;
+        }
+
+        return direction;
+    }
+
+    void Move(Vector3 moveDirection)
+    {
+        float force = moveForce;
+        float speedLimit = maxSpeed;
+
+        if (isGrounded == false)
+        {
+            force = airMoveForce;
+            speedLimit = maxAirSpeed;
+        }
+
+        Vector3 flatVelocity = new Vector3(rb.linearVelocity.x, 0, rb.linearVelocity.z);
+
+        // Only push if we are under the speed limit
+        if (flatVelocity.magnitude < speedLimit)
+        {
+            rb.AddForce(moveDirection * force);
+        }
+    }
+
+    void Turn(Vector3 moveDirection)
+    {
+        float spin = rb.angularVelocity.y;
+
+        // No input: just slow down any spinning
+        if (moveDirection.magnitude < 0.1f)
+        {
+            rb.AddTorque(Vector3.up * -spin * turnDamping, ForceMode.Acceleration);
+            return;
+        }
+
+        // How many degrees we need to turn to face the way we want to go
+        float angle = Vector3.SignedAngle(rb.transform.forward, moveDirection, Vector3.up);
+
+        // Turn towards it, and slow down the spin so we don't overshoot
+        float torque = angle * turnStrength - spin * turnDamping;
+
+        rb.AddTorque(Vector3.up * torque, ForceMode.Acceleration);
+    }
+
+    void Push()
+    {
+
+        nextPushTime = Time.time + pushCooldown;
+
+        SoundEffectManager.Instance.PlayFXClip(PushFX, transform, 1f);
+
+        if (animator != null)
+        {
+            animator.SetTrigger("Push");
+        }
+
+        Collider[] hits = Physics.OverlapSphere(
+            rb.position,
+            pushRange,
+            pushableLayers,
+            QueryTriggerInteraction.Ignore
+        );
+
+        // Bodies often have several colliders, so only push each one once
+        HashSet<Rigidbody> alreadyPushed = new HashSet<Rigidbody>();
+
+        foreach (Collider hit in hits)
+        {
+            Rigidbody body = hit.attachedRigidbody;
+
+            if (body == null || body.isKinematic)
             {
-                Jump();
+                continue;
+            }
+
+            PlayerController otherPlayer = body.GetComponentInParent<PlayerController>();
+
+            // Never push ourselves (this also covers our own limb bodies)
+            if (otherPlayer == this)
+            {
+                continue;
+            }
+
+            // For a player, push their main body rather than whichever limb we hit
+            Rigidbody target = otherPlayer != null ? otherPlayer.rb : body;
+
+            if (alreadyPushed.Contains(target))
+            {
+                continue;
+            }
+
+            alreadyPushed.Add(target);
+
+            // Flatten the direction so we push sideways, not into the ground
+            Vector3 direction = target.worldCenterOfMass - rb.position;
+            direction.y = 0f;
+            direction.Normalize();
+
+            if (otherPlayer != null)
+            {
+                Vector3 impulse = direction * pushForce + Vector3.up * pushUpForce;
+                otherPlayer.rb.AddForce(impulse, ForceMode.Impulse);
+                
+            }
+            else
+            {
+                Vector3 impulse = direction * objectPushForce + Vector3.up * objectPushUp;
+                target.AddForce(impulse, ForceMode.Impulse);
             }
         }
     }
 
-    private void FixedUpdate()
-    {
-        MovePlayer();
-        RotatePlayer();
 
-        Debug.DrawRay(transform.position, transform.forward * 2f, Color.blue);
-        Debug.DrawRay(transform.position, rb.transform.forward * 2f, Color.red);
-    }
-
-    private void RotatePlayer()
-    {
-        Vector3 forward = movementDirection.forward;
-        Vector3 right = movementDirection.right;
-
-        forward.y = 0f;
-        right.y = 0f;
-
-        forward.Normalize();
-        right.Normalize();
-
-        Vector3 movement =
-            forward * verticalInput +
-            right * horizontalInput;
-
-        if (movement.sqrMagnitude < 0.01f)
-            return;
-
-        Quaternion targetRotation = Quaternion.LookRotation(movement);
-
-        rb.MoveRotation(
-            Quaternion.Slerp(
-                rb.rotation,
-                targetRotation,
-                rotationSpeed * Time.fixedDeltaTime
-            )
-        );
-    }
-
-    private void MovePlayer()
-    {
-        Vector3 forward = movementDirection.forward;
-        Vector3 right = movementDirection.right;
-
-        forward.y = 0f;
-        right.y = 0f;
-
-        forward.Normalize();
-        right.Normalize();
-
-        Vector3 movement =
-            (forward * verticalInput) +
-            (right * horizontalInput);
-
-        if (movement.sqrMagnitude > 1f)
-            movement.Normalize();
-
-        // Different movement strength in air and on ground
-        float currentForce = isGrounded ? moveForce : airMoveForce;
-        float currentMaxSpeed = isGrounded ? maxSpeed : maxAirSpeed;
-
-        rb.AddForce(movement * currentForce, ForceMode.Force);
-
-        // Limit horizontal velocity
-        Vector3 horizontalVelocity = new Vector3(
-            rb.linearVelocity.x,
-            0f,
-            rb.linearVelocity.z
-        );
-
-        if (horizontalVelocity.magnitude > currentMaxSpeed)
-        {
-            horizontalVelocity =
-                horizontalVelocity.normalized * currentMaxSpeed;
-
-            rb.linearVelocity = new Vector3(
-                horizontalVelocity.x,
-                rb.linearVelocity.y,
-                horizontalVelocity.z
-            );
-        }
-    }
-
-    private void Jump()
-    {
-        StartCoroutine(JumpAfterDelay());
-    }
-
-    private System.Collections.IEnumerator JumpAfterDelay()
-    {
-        yield return new WaitForSeconds(jumpDelay);
-
-        rb.AddForce(
-            Vector3.up * jumpForce,
-            ForceMode.Impulse
-        );
-
-        if (animator != null)
-        {
-            animator.SetTrigger("Jump");
-        }
-
-        isGrounded = false;
-    }
 
 }
-
-
-
-
-
-    /*  
-     *  private void MovePlayer()
-    {{
-           Vector3 forward = rb.transform.forward;  // W/S movement
-
-           Vector3 force = forward * horizontalInput * moveForce;
-
-           rb.AddForce(force, ForceMode.Force);
-
-           Vector3 horizontalVelocity = new Vector3(rb.linearVelocity.x, 0f, rb.linearVelocity.z);  // limit Horizontal Speed
-
-           if (horizontalVelocity.magnitude > maxSpeed)
-           {
-               horizontalVelocity = horizontalVelocity.normalized * maxSpeed;
-
-               rb.linearVelocity = new Vector3(horizontalVelocity.x, rb.linearVelocity.y, horizontalVelocity.z);
-           }
-       }*/
-
-    /*private void RotatePlayer()
-    {
-        if (Mathf.Abs(horizontalInput) < 0.01f)
-        {
-            return;
-        }
-
-        float rotationAmount = horizontalInput * rotationSpeed * Time.fixedDeltaTime;
-
-        transform.Rotate(Vector3.up, rotationAmount, Space.World);
-        
-    }*/
-
