@@ -9,6 +9,7 @@ public class PlayerController : MonoBehaviour
     {
         Player1,
         Player2,
+        Ai
     }
 
     [Header("Player")]
@@ -89,37 +90,49 @@ public class PlayerController : MonoBehaviour
     }
 
     // Update is for reading input
+    // Update is for reading input (or letting the AI decide)
     void Update()
     {
-        
-        horizontalInput = GetKeyAxis(right, left);
-        verticalInput = GetKeyAxis(up, down);
-
         isGrounded = Physics.CheckSphere(
             groundCheck.position,
             groundCheckRadius,
             groundLayer,
             QueryTriggerInteraction.Ignore
         );
+
         if (Input.GetKeyDown(exit))
         {
             SceneManager.LoadScene("Menu");
         }
 
-        if (Input.GetKeyDown(jump) && isGrounded)
-        {
-            wantsToJump = true;
-        }
+        bool isMoving;
 
-        if (Input.GetKeyDown(push) && Time.time >= nextPushTime)
+        if (playerNumber == PlayerNum.Ai)
         {
-            wantsToPush = true;
+            UpdateAI();
+            isMoving = aiDirection != Vector3.zero;
+        }
+        else
+        {
+            horizontalInput = GetKeyAxis(right, left);
+            verticalInput = GetKeyAxis(up, down);
+            isMoving = horizontalInput != 0 || verticalInput != 0;
+
+            if (Input.GetKeyDown(jump) && isGrounded)
+            {
+                wantsToJump = true;
+            }
+
+            if (Input.GetKeyDown(push) && Time.time >= nextPushTime)
+            {
+                wantsToPush = true;
+            }
         }
 
         if (animator != null)
         {
             animator.SetBool("isGrounded", isGrounded);
-            animator.SetBool("isRunning", horizontalInput != 0 || verticalInput != 0);
+            animator.SetBool("isRunning", isMoving);
         }
     }
     float GetKeyAxis(KeyCode positive, KeyCode negative)
@@ -162,6 +175,9 @@ public class PlayerController : MonoBehaviour
 
     Vector3 GetMoveDirection()
     {
+        if (playerNumber == PlayerNum.Ai)
+            return aiDirection;
+
         Vector3 forward = movementDirection.forward;
         Vector3 right = movementDirection.right;
 
@@ -284,6 +300,99 @@ public class PlayerController : MonoBehaviour
                 target.AddForce(impulse, ForceMode.Impulse);
             }
         }
+    }
+    // ---------------- Simple AI ----------------
+
+    [Header("AI")]
+    public float detectionRange = 10f;
+    public float attackAngle = 40f;
+    public float wanderChangeTime = 2f;
+    public float edgeCheckDistance = 1f;
+
+    Vector3 aiDirection;
+    float nextWanderTime;
+
+    void UpdateAI()
+    {
+        PlayerController target = FindTarget();
+
+        if (target == null)
+        {
+            Search();
+        }
+        else
+        {
+            Chase(target);
+            TryAttack(target);
+        }
+
+        // Don't walk off ledges
+        if (isGrounded && !HasGroundAhead(aiDirection))
+        {
+            aiDirection = Vector3.zero;
+            nextWanderTime = 0f; // pick a new wander direction next frame
+        }
+    }
+
+    // Closest other player within detection range, or null
+    PlayerController FindTarget()
+    {
+        PlayerController closest = null;
+        float closestDistance = detectionRange;
+
+        foreach (PlayerController player in FindObjectsByType<PlayerController>(FindObjectsSortMode.None))
+        {
+            if (player == this) continue;
+
+            float distance = Vector3.Distance(rb.position, player.rb.position);
+
+            if (distance < closestDistance)
+            {
+                closest = player;
+                closestDistance = distance;
+            }
+        }
+
+        return closest;
+    }
+
+    void Search()
+    {
+        if (Time.time < nextWanderTime) return;
+
+        Vector2 random = Random.insideUnitCircle.normalized;
+        aiDirection = new Vector3(random.x, 0f, random.y);
+        nextWanderTime = Time.time + wanderChangeTime;
+    }
+
+    void Chase(PlayerController target)
+    {
+        Vector3 toTarget = target.rb.position - rb.position;
+        toTarget.y = 0f;
+        aiDirection = toTarget.normalized;
+    }
+
+    void TryAttack(PlayerController target)
+    {
+        if (Time.time < nextPushTime) return;
+
+        Vector3 toTarget = target.rb.position - rb.position;
+        toTarget.y = 0f;
+
+        bool inRange = toTarget.magnitude <= pushRange;
+        bool facing = Vector3.Angle(rb.transform.forward, toTarget) <= attackAngle;
+
+        if (inRange && facing)
+        {
+            wantsToPush = true;
+        }
+    }
+
+    bool HasGroundAhead(Vector3 direction)
+    {
+        Vector3 origin = rb.position + direction * edgeCheckDistance + Vector3.up;
+
+        return Physics.Raycast(origin, Vector3.down, 4f, groundLayer, QueryTriggerInteraction.Ignore);
     }
 
 

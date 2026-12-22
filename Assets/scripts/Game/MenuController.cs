@@ -11,7 +11,7 @@ public class MenuController : MonoBehaviour
     }
     public void StartSoloPlayer()
     {
-        SceneManager.LoadScene("Sumo");
+        SceneManager.LoadScene("SumoAI");
     }
     public void Exit()
     {
